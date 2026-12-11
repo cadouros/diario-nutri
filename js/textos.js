@@ -175,6 +175,19 @@ export const HOJE = {
   erroSalvar: "Não consegui salvar: ",
 };
 
+// ---------- Foto das refeições livres (tela Hoje) ----------
+
+export const FOTOS = {
+  anexar: "Anexar foto",
+  preparando: "Preparando a foto...",
+  miniatura: (refeicao) => `Foto: ${refeicao}`,
+  trocar: "Trocar foto",
+  remover: "Remover foto",
+  confirmarRemover: "Remover esta foto?",
+  erroAbrir: "Não consegui abrir essa foto. Tente outra, ou tire uma foto nova.",
+  erroSalvar: "Não consegui guardar a foto: ",
+};
+
 // ---------- Calendário ----------
 
 export const CALENDARIO = {
@@ -242,7 +255,7 @@ export const PESO = {
 
 export const BACKUP = {
   titulo: "Backup",
-  explica: "Seus dados ficam só neste celular. Salve o backup no app Arquivos (iCloud Drive ou Google Drive) de vez em quando. Ele tem sempre o mesmo nome, então é só substituir o anterior.",
+  explica: "Seus dados ficam só neste celular. Salve o backup no app Arquivos (iCloud Drive ou Google Drive) de vez em quando. Ele tem sempre o mesmo nome, então é só substituir o anterior. As fotos das refeições não entram no backup e ficam só neste celular.",
   exportar: "Exportar backup",
   importar: "Importar backup",
   ultimo: (quando) => `Último backup: ${quando}`,
@@ -330,6 +343,7 @@ export const PDF = {
     banheiro: "Banheiro",
     habitos: "Hábitos extras",
     nota: "Nota livre",
+    fotos: "Fotos das refeições livres (no final do PDF)",
   },
 
   // Dentro do PDF (sem emoji: as fontes do PDF não têm emoji)
@@ -348,6 +362,10 @@ export const PDF = {
   fomeTexto: (texto) => `Fome: ${texto}`,
   nota: (texto) => `Nota: ${texto}`,
   semDescricao: "(sem descrição)",
+  // Fotos, no final do PDF: "ter, 8 dez 2026 · Lanche da tarde (livre)"
+  fotosTitulo: "Fotos das refeições livres",
+  fotoCabecalho: (dia, refeicao) => `${dia} · ${refeicao} (${ESTADOS.livre})`,
+  fotoTexto: (texto) => `O que comi: ${texto}`,
 
   // Resumo do período
   peso: (media, n) => n === 0 ? "Peso: nenhuma pesagem no período" : `Peso médio: ${media} kg (${n === 1 ? "1 pesagem" : `${n} pesagens`})`,

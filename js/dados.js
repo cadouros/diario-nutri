@@ -1,13 +1,19 @@
 // Armazenamento no aparelho (IndexedDB). Nada sai do iPhone.
 //
-// O banco "diarionutri-db" tem duas "gavetas":
-//   dias -> um registro por dia (ver modelo.js)
-//   meta -> informações gerais: perfil, schemaVersion, data do último backup etc.
+// O banco "diarionutri-db" tem três "gavetas":
+//   dias  -> um registro por dia (ver modelo.js)
+//   meta  -> informações gerais: perfil, schemaVersion, data do último backup etc.
+//   fotos -> fotos das refeições livres, uma por refeição de um dia (desde a versão 2 do banco).
+//            Ficam separadas dos dias porque são pesadas: o Calendário lê muitos dias
+//            de uma vez e não precisa carregar fotos. As fotos NÃO entram no backup.
 
 import { SCHEMA_VERSION } from "./modelo.js";
 
 // Nome próprio deste app: nunca se mistura com outro app no mesmo endereço
 const NOME_BANCO = "diarionutri-db";
+// Versão da ESTRUTURA do banco (quais gavetas existem). Não é o schemaVersion dos dias.
+// 1: dias e meta. 2: acrescenta a gaveta fotos.
+const VERSAO_BANCO = 2;
 
 // Migrações: como converter os dias de uma versão do formato para a seguinte.
 // Ex.: quando existir a versão 2, acrescentar
@@ -20,13 +26,23 @@ let bancoAberto = null;
 function abrirBanco() {
   if (!bancoAberto) {
     bancoAberto = new Promise((ok, erro) => {
-      const pedido = indexedDB.open(NOME_BANCO, 1);
+      const pedido = indexedDB.open(NOME_BANCO, VERSAO_BANCO);
+      // Roda na primeira abertura e quando a versão do banco sobe.
+      // Só CRIA o que falta: nunca apaga nem mexe nas gavetas que já existem.
       pedido.onupgradeneeded = () => {
         const db = pedido.result;
-        db.createObjectStore("dias", { keyPath: "data" });
-        db.createObjectStore("meta", { keyPath: "chave" });
+        const existe = (nome) => db.objectStoreNames.contains(nome);
+        if (!existe("dias")) db.createObjectStore("dias", { keyPath: "data" });
+        if (!existe("meta")) db.createObjectStore("meta", { keyPath: "chave" });
+        if (!existe("fotos")) db.createObjectStore("fotos", { keyPath: "id" });
       };
-      pedido.onsuccess = () => ok(pedido.result);
+      pedido.onsuccess = () => {
+        const db = pedido.result;
+        // Se uma versão mais nova do app abrir o banco (em outra aba), esta fecha o seu,
+        // para não travar a atualização da outra.
+        db.onversionchange = () => db.close();
+        ok(db);
+      };
       pedido.onerror = () => erro(pedido.error);
     });
   }
@@ -86,6 +102,7 @@ export function salvarPerfil(perfil) {
 
 // Ids de refeições e hábitos que aparecem em algum dia.
 // Esses nunca são apagados do perfil, só arquivados.
+// Uma refeição com foto também conta como histórico.
 export async function idsComHistorico() {
   const ids = new Set();
   for (const dia of await todosOsDias()) {
@@ -93,6 +110,8 @@ export async function idsComHistorico() {
       for (const id of Object.keys(dia[grupo] || {})) ids.add(id);
     }
   }
+  const chavesFotos = await executar(["fotos"], "readonly", (l) => l.fotos.getAllKeys());
+  for (const chave of chavesFotos) ids.add(chave.split("|")[1]);
   return ids;
 }
 
@@ -133,22 +152,53 @@ export function apagarTodosOsDias() {
   return executar(["dias"], "readwrite", (l) => l.dias.clear());
 }
 
-// Apaga o perfil e todos os dias (usado só pela página de dados fictícios)
+// Apaga o perfil, todos os dias e todas as fotos (usado só pela página de dados fictícios)
 export function apagarTudo() {
-  return executar(["dias", "meta"], "readwrite", (l) => {
+  return executar(["dias", "meta", "fotos"], "readwrite", (l) => {
     l.dias.clear();
+    l.fotos.clear();
     l.meta.delete("perfil");
   });
 }
 
 // Troca o perfil e TODOS os dias pelos de um backup. Tudo numa operação só:
 // se algo der errado no meio, nada muda (os dados antigos continuam).
+// As fotos NÃO são tocadas: o backup não tem fotos, e importar não pode apagá-las.
 export function substituirTudo(perfil, dias) {
   return executar(["dias", "meta"], "readwrite", (l) => {
     l.dias.clear();
     for (const dia of dias) l.dias.put(limpar(dia));
     l.meta.put({ chave: "perfil", valor: perfil });
   });
+}
+
+// --- fotos das refeições livres ---
+// Registro: { id: "AAAA-MM-DD|r3", data, refeicao, bytes (ArrayBuffer com o JPEG), largura, altura }
+// (ArrayBuffer e não Blob: é guardado de forma mais confiável no iPhone.)
+
+export function idDaFoto(data, refeicao) {
+  return `${data}|${refeicao}`;
+}
+
+// Devolve a foto da refeição naquele dia, ou undefined
+export function lerFoto(data, refeicao) {
+  return executar(["fotos"], "readonly", (l) => l.fotos.get(idDaFoto(data, refeicao)));
+}
+
+// Grava (ou troca) a foto. "foto" vem de reduzirFoto() em fotos.js.
+export function salvarFoto(data, refeicao, foto) {
+  const registro = { id: idDaFoto(data, refeicao), data, refeicao, ...foto };
+  return executar(["fotos"], "readwrite", (l) => l.fotos.put(registro));
+}
+
+export function apagarFoto(data, refeicao) {
+  return executar(["fotos"], "readwrite", (l) => l.fotos.delete(idDaFoto(data, refeicao)));
+}
+
+// Todas as fotos entre duas datas (incluindo as duas), em ordem de data.
+// Os ids começam pela data, então "AAAA-MM-DD" até "AAAA-MM-DD|" + o maior caractere pega tudo.
+export function lerFotosEntre(inicio, fim) {
+  return executar(["fotos"], "readonly", (l) => l.fotos.getAll(IDBKeyRange.bound(inicio, fim + "|\uffff")));
 }
 
 // Converte dias de um formato antigo ("versao") para o atual

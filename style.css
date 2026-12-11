@@ -258,6 +258,63 @@ h1 {
 /* O campo cresce com o texto (a altura é ajustada em hoje.js); nunca rola por dentro */
 textarea.texto { overflow: hidden; min-height: 72px; line-height: 1.4; }
 
+/* ---------- Refeição livre: "O que comi" e foto ---------- */
+
+.livre-extra {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espaco-cartoes);
+}
+.livre-extra[hidden] { display: none; }
+
+/* A câmera fica DENTRO da caixa de texto, no canto inferior direito */
+.caixa-texto { position: relative; }
+/* Espaço embaixo do texto para ele nunca ficar por baixo da câmera */
+.caixa-texto.com-camera textarea.texto { padding-bottom: 52px; }
+
+.botao-camera {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: var(--toque-min);
+  height: var(--toque-min);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--raio-mini);
+  background: transparent;
+}
+.botao-camera[hidden] { display: none; }
+.botao-camera svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: var(--texto);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.aviso-foto { margin: 0; font-size: var(--tam-cartao); }
+.aviso-foto[hidden] { display: none; }
+
+.foto-refeicao {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espaco-cartoes);
+}
+.foto-refeicao[hidden] { display: none; }
+.foto-refeicao img {
+  display: block;
+  max-width: 100%;
+  max-height: 240px;
+  align-self: flex-start;
+  border: var(--borda-quadradinho) solid var(--texto);
+  border-radius: var(--raio-mini);
+  object-fit: contain;
+}
+.foto-refeicao .botoes { display: flex; gap: var(--espaco-cartoes); }
+
 /* ---------- Água em copinhos ---------- */
 
 .agua { padding: 10px 10px 12px; }

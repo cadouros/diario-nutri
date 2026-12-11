@@ -11,7 +11,7 @@
 // (em "meta", chave "opcoesPdf"), para os botões do Calendário usarem as mesmas escolhas.
 
 import { gerarPdf, OPCOES_PDF } from "./pdf.js";
-import { lerDiasEntre, lerPerfil, lerMeta, salvarMeta } from "./dados.js";
+import { lerDiasEntre, lerPerfil, lerMeta, salvarMeta, lerFotosEntre } from "./dados.js";
 import { entregarArquivo } from "./arquivos.js";
 import { PDF as T } from "./textos.js";
 
@@ -51,9 +51,12 @@ export function ligarBotaoPdf(botao, { periodo, rotulo, aoGerar }) {
       const { tipo, inicio, fim } = periodo();
       const opcoes = await lerOpcoesPdf();
       if (!Object.values(opcoes).some(Boolean)) throw new Error(T.nenhumItem);
-      const [registros, perfil] = await Promise.all([lerDiasEntre(inicio, fim), lerPerfil()]);
+      // As fotos são pesadas: só lê do banco se a opção estiver ligada
+      const [registros, perfil, fotos] = await Promise.all([
+        lerDiasEntre(inicio, fim), lerPerfil(), opcoes.fotos ? lerFotosEntre(inicio, fim) : [],
+      ]);
       pronto = await gerarPdf({
-        tipo, inicio, fim, opcoes, perfil,
+        tipo, inicio, fim, opcoes, perfil, fotos,
         porData: Object.fromEntries(registros.map((d) => [d.data, d])),
       });
       alvoTexto.textContent = T.compartilhar;

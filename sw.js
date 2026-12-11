@@ -16,7 +16,7 @@
 // Importante: este arquivo NUNCA mexe nos dados do paciente (que ficam no IndexedDB).
 // Ele só cuida dos arquivos do app.
 
-const VERSAO = "v10";
+const VERSAO = "v11";
 // O prefixo "diarionutri-" separa esta cópia da de qualquer outro app no mesmo endereço
 const PREFIXO = "diarionutri-";
 const CACHE = PREFIXO + VERSAO;
@@ -36,6 +36,7 @@ const ARQUIVOS = [
   "js/csv.js",
   "js/dados.js",
   "js/formato.js",
+  "js/fotos.js",
   "js/graficos.js",
   "js/hoje.js",
   "js/importacao.js",

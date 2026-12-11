@@ -3,6 +3,7 @@
 // PDF para a nutricionista, gerado dentro do aparelho com a biblioteca jsPDF (pasta lib/).
 //
 // Conteúdo: cabeçalho (nome, idade, período), resumo, gráfico de peso e tabela dia a dia.
+// No final, em páginas novas, as fotos das refeições livres (se houver e se a opção estiver ligada).
 // Regras (CLAUDE.md, seção 7):
 // - toda cor tem a palavra escrita ("seguiu", "livre"...), para não depender de cor;
 // - fonte de no mínimo 9 pt;
@@ -30,6 +31,7 @@ export const OPCOES_PDF = [
   { id: "banheiro", padrao: false },
   { id: "habitos", padrao: false },
   { id: "nota", padrao: false },
+  { id: "fotos", padrao: true },
 ].map((o) => ({ ...o, nome: T.opcoes[o.id] }));
 
 const MARGEM = 40;
@@ -38,6 +40,7 @@ const FONTE = 9;          // tamanho mínimo de letra em todo o PDF
 const ENTRELINHA = 11.5;  // altura de uma linha de texto de 9 pt
 const FOLGA = 5;          // espaço entre o texto e a borda da célula
 const RODAPE = 24;
+const FOTO_MAX = { largura: 360, altura: 250 }; // tamanho máximo de cada foto no PDF
 
 // Carrega a biblioteca só quando precisa (ela é grande)
 let carregando = null;
@@ -244,7 +247,8 @@ function desenharGraficoPeso(doc, x, y, largura, altura, datas, porData, rotular
 
 // Gera o PDF e devolve { blob, nome }.
 // tipo: "semana" ou "mes"; porData: { data: registro } com os dias do período.
-export async function gerarPdf({ tipo, inicio, fim, opcoes, porData, perfil }) {
+// fotos: fotos das refeições no período (lerFotosEntre em dados.js); [] se a opção está desligada.
+export async function gerarPdf({ tipo, inicio, fim, opcoes, porData, perfil, fotos = [] }) {
   await carregarJsPDF();
   const { jsPDF } = window.jspdf;
   const datas = datasAteHoje(inicio, fim);
@@ -418,6 +422,52 @@ export async function gerarPdf({ tipo, inicio, fim, opcoes, porData, perfil }) {
       const alturaBloco = ty - topoBloco - 7 + FOLGA - 2;
       doc.rect(MARGEM, topoBloco, larguraTabela, alturaBloco, "S");
       y = topoBloco + alturaBloco;
+    }
+  }
+
+  // ---------- Fotos das refeições livres (no final, em páginas novas) ----------
+  // Só entram fotos de refeições que estão "livre" no dia (como o texto "o que comi").
+  // Título, texto e foto de cada uma ficam sempre juntos na mesma página.
+  const nomeDaRefeicao = Object.fromEntries(todasAsRefeicoes(perfil).map((r) => [r.id, r.nome]));
+  const ordemDaRefeicao = Object.fromEntries(todasAsRefeicoes(perfil).map((r, i) => [r.id, i]));
+  const fotosDoPeriodo = !opcoes.fotos ? [] : fotos
+    .filter((f) => datas.includes(f.data) && porData[f.data]?.refeicoes?.[f.refeicao] === "livre" && nomeDaRefeicao[f.refeicao])
+    .sort((a, b) => a.data.localeCompare(b.data) || ordemDaRefeicao[a.refeicao] - ordemDaRefeicao[b.refeicao]);
+
+  if (fotosDoPeriodo.length) {
+    doc.addPage();
+    y = MARGEM;
+    escrever(T.fotosTitulo, larguraUtil, 11, true);
+    y += 4;
+
+    for (const foto of fotosDoPeriodo) {
+      // Mede tudo antes de desenhar
+      const escala = Math.min(FOTO_MAX.largura / foto.largura, FOTO_MAX.altura / foto.altura, 1);
+      const w = foto.largura * escala, h = foto.altura * escala;
+      // "ter, 8 dez 2026 · Lanche da tarde (livre)" e "O que comi: ..."
+      const cabecalho = T.fotoCabecalho(`${diaSemanaCurto(foto.data)}, ${formatarDataComAno(foto.data)}`,
+        textoSeguro(nomeDaRefeicao[foto.refeicao]));
+      const texto = T.fotoTexto(textoSeguro(porData[foto.data]?.refeicoes_texto?.[foto.refeicao] || "") || T.semDescricao);
+      doc.setFontSize(10);
+      doc.setFont("helvetica", "bold");
+      const linhasCabecalho = doc.splitTextToSize(cabecalho, larguraUtil).length;
+      doc.setFont("helvetica", "normal");
+      const linhasTexto = doc.splitTextToSize(texto, larguraUtil).length;
+      const alturaBloco = (linhasCabecalho + linhasTexto) * 13 + 2 + h; // 13 = 10 pt x 1,3 (como em escrever)
+
+      // Se o bloco não cabe no que sobrou da página, começa uma página nova
+      if (y + alturaBloco > limite && y > MARGEM + 30) {
+        doc.addPage();
+        y = MARGEM;
+      }
+      escrever(cabecalho, larguraUtil, 10, true);
+      escrever(texto, larguraUtil, 10);
+      y += 2;
+      doc.addImage(new Uint8Array(foto.bytes), "JPEG", MARGEM, y, w, h);
+      doc.setDrawColor(0);
+      doc.setLineWidth(0.5);
+      doc.rect(MARGEM, y, w, h, "S");
+      y += h + 22;
     }
   }
 

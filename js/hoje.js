@@ -2,14 +2,19 @@
 // As refeições e os hábitos extras vêm do perfil.
 //
 // Ordem: peso e sono; refeições; água (copinhos); fome e banheiro; hábitos extras; nota.
+//
+// Refeição livre: além do "O que comi", pode ter UMA foto (opcional). A foto fica numa
+// gaveta separada do banco (ver dados.js). Como o texto, ela continua guardada se a
+// refeição deixar de ser livre, mas só aparece aqui enquanto a refeição estiver livre.
 
 import {
   BANHEIRO_MAX, LIMITES, proximoValor, infoValor, refeicoesDoDia, habitosDoDia,
   lerCampo, gravarCampo, litros, emojiDaRefeicao,
 } from "./modelo.js";
-import { lerDia, salvarDia, lerPerfil } from "./dados.js";
+import { lerDia, salvarDia, lerPerfil, lerFoto, salvarFoto, apagarFoto } from "./dados.js";
+import { reduzirFoto, urlDaFoto } from "./fotos.js";
 import { hojeISO, somarDias, formatarCabecalho, lerNumero, formatarNumero, escapar } from "./formato.js";
-import { HOJE as T } from "./textos.js";
+import { HOJE as T, FOTOS as TF } from "./textos.js";
 
 // Limites aceitos nos campos numéricos
 const PESO = { min: 20, max: 300 };
@@ -18,6 +23,13 @@ const SONO = { min: 0, max: 24 };
 // Cada abertura de dia ganha um número; se a pessoa trocar de dia rápido,
 // uma abertura antiga que termine atrasada é ignorada.
 let aberturaAtual = 0;
+
+// Endereços temporários das miniaturas das fotos: liberados ao trocar de dia ou de foto
+let urlsFotos = [];
+function liberarUrls() {
+  urlsFotos.forEach((u) => URL.revokeObjectURL(u));
+  urlsFotos = [];
+}
 
 // Cartão que avança no ciclo a cada toque.
 // "campo" é o caminho do dado no dia: "fome", "refeicoes.r1", "habitos.h2"...
@@ -34,6 +46,35 @@ function cartaoToque(campo, nome, ciclo, classe = "", emoji = "") {
 function campoTexto(campo, placeholder, mostrarSe = "") {
   return `<textarea class="cartao texto" data-campo="${campo}" rows="2" placeholder="${placeholder}"
     ${mostrarSe ? `data-mostrar-se="${mostrarSe}" hidden` : ""}></textarea>`;
+}
+
+// Desenho de câmera (contorno, como os ícones da barra inferior)
+const ICONE_CAMERA = `
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 8.5h3.2l1.6-2.5h6.4l1.6 2.5H20v10H4z"/>
+    <circle cx="12" cy="13.2" r="3.3"/>
+  </svg>`;
+
+// O que aparece embaixo de uma refeição livre: "O que comi" com o botão de câmera
+// dentro da caixa (canto inferior direito) e, se houver foto, a miniatura com os botões.
+function extraDaRefeicaoLivre(r) {
+  return `
+    <div class="livre-extra" data-refeicao="${r.id}" data-mostrar-se="refeicoes.${r.id}=livre" hidden>
+      <div class="caixa-texto">
+        <textarea class="cartao texto" data-campo="refeicoes_texto.${r.id}" rows="2" placeholder="${T.oQueComi}"></textarea>
+        <button type="button" class="botao-camera" aria-label="${TF.anexar}">${ICONE_CAMERA}</button>
+      </div>
+      <p class="aviso-foto" aria-live="polite" hidden></p>
+      <div class="foto-refeicao" hidden>
+        <img alt="${escapar(TF.miniatura(r.nome))}">
+        <div class="botoes">
+          <button type="button" class="botao trocar-foto">${TF.trocar}</button>
+          <button type="button" class="botao remover-foto">${TF.remover}</button>
+        </div>
+      </div>
+      <!-- Sem "capture": o iPhone deixa escolher entre tirar a foto e usar a galeria -->
+      <input type="file" accept="image/*" hidden>
+    </div>`;
 }
 
 // ---------- Água em copinhos ----------
@@ -112,7 +153,7 @@ function montarHTML(data, perfil, dia) {
     ${refeicoesDoDia(perfil, dia).map((r) => `
       <div class="bloco">
         ${cartaoToque(`refeicoes.${r.id}`, r.nome, "refeicao", "grande", emojiDaRefeicao(r.nome))}
-        ${campoTexto(`refeicoes_texto.${r.id}`, T.oQueComi, `refeicoes.${r.id}=livre`)}
+        ${extraDaRefeicaoLivre(r)}
       </div>`).join("")}
 
     <h2 class="secao">${T.agua}</h2>
@@ -148,7 +189,7 @@ function montarHTML(data, perfil, dia) {
 
 // Ajusta a altura do campo de texto ao que está escrito (nunca fica espremido)
 function crescer(el) {
-  if (el.hidden) return;
+  if (el.getClientRects().length === 0) return; // escondido (ele ou a caixa em volta)
   el.style.height = "auto";
   const bordas = el.offsetHeight - el.clientHeight;
   el.style.height = el.scrollHeight + bordas + "px";
@@ -160,8 +201,13 @@ export async function mostrarHoje(tela, data) {
 
   const minhaAbertura = ++aberturaAtual;
   const [dia, perfil] = await Promise.all([lerDia(data), lerPerfil()]);
+  // Fotos das refeições deste dia: { idDaRefeicao: registro }
+  const refeicoes = refeicoesDoDia(perfil, dia);
+  const fotos = Object.fromEntries(
+    (await Promise.all(refeicoes.map((r) => lerFoto(data, r.id)))).map((f, i) => [refeicoes[i].id, f]));
   if (minhaAbertura !== aberturaAtual) return;
 
+  liberarUrls();
   tela.innerHTML = montarHTML(data, perfil, dia);
 
   function salvar() {
@@ -173,7 +219,7 @@ export async function mostrarHoje(tela, data) {
     tela.querySelectorAll("[data-mostrar-se]").forEach((el) => {
       const [campo, valor] = el.dataset.mostrarSe.split("=");
       el.hidden = lerCampo(dia, campo) !== valor;
-      crescer(el);
+      (el.matches("textarea") ? [el] : el.querySelectorAll("textarea")).forEach(crescer);
     });
   }
 
@@ -271,6 +317,73 @@ export async function mostrarHoje(tela, data) {
     pintarAgua();
     salvar();
   };
+
+  // Foto das refeições livres. Cada mudança salva na hora.
+  tela.querySelectorAll(".livre-extra").forEach((area) => {
+    const id = area.dataset.refeicao;
+    const camera = area.querySelector(".botao-camera");
+    const caixa = area.querySelector(".caixa-texto");
+    const campo = area.querySelector("textarea");
+    const aviso = area.querySelector(".aviso-foto");
+    const blocoFoto = area.querySelector(".foto-refeicao");
+    const img = blocoFoto.querySelector("img");
+    const entrada = area.querySelector("input[type=file]");
+    const botoes = area.querySelectorAll("button");
+
+    // Com foto: some a câmera e aparece a miniatura. Sem foto: o contrário.
+    const pintarFoto = () => {
+      const foto = fotos[id];
+      camera.hidden = Boolean(foto);
+      caixa.classList.toggle("com-camera", !foto); // espaço para a câmera embaixo do texto
+      blocoFoto.hidden = !foto;
+      if (img.src) URL.revokeObjectURL(img.src);
+      img.removeAttribute("src");
+      if (foto) {
+        img.src = urlDaFoto(foto);
+        urlsFotos.push(img.src);
+      }
+      crescer(campo);
+    };
+    pintarFoto();
+
+    const escolher = () => {
+      entrada.value = ""; // permite escolher a mesma foto de novo
+      entrada.click();
+    };
+    camera.onclick = escolher;
+    area.querySelector(".trocar-foto").onclick = escolher;
+
+    entrada.onchange = async () => {
+      const arquivo = entrada.files[0];
+      if (!arquivo) return;
+      aviso.textContent = TF.preparando;
+      aviso.hidden = false;
+      botoes.forEach((b) => { b.disabled = true; });
+      try {
+        const reduzida = await reduzirFoto(arquivo);
+        await salvarFoto(data, id, reduzida);
+        fotos[id] = { data, refeicao: id, ...reduzida };
+        aviso.hidden = true;
+        pintarFoto();
+      } catch (e) {
+        // Mensagem da foto que não abre já vem em português; outras ganham o começo da frase
+        aviso.textContent = e.message === TF.erroAbrir ? e.message : TF.erroSalvar + e.message;
+      } finally {
+        botoes.forEach((b) => { b.disabled = false; });
+      }
+    };
+
+    area.querySelector(".remover-foto").onclick = async () => {
+      if (!confirm(TF.confirmarRemover)) return;
+      try {
+        await apagarFoto(data, id);
+        delete fotos[id];
+        pintarFoto();
+      } catch (e) {
+        alert(TF.erroSalvar + e.message);
+      }
+    };
+  });
 
   atualizarDependentes();
   tela.querySelectorAll("textarea[data-campo]").forEach(crescer);
